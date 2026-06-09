@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 import tkinter as tk
 
 import customtkinter as ctk
@@ -29,10 +28,9 @@ class MainWindow(ctk.CTk):
         ctk.set_appearance_mode("System")
         ctk.set_default_color_theme("blue")
 
-        self.home_view: ctk.CTkFrame | None = None
+        self.home_view: WeightDataView | None = None
         self.machine_registration_view: MachineRegistrationView | None = None
         self.weight_reading_view: WeightReadingView | None = None
-        self.weight_data_view: WeightDataView | None = None
 
         self._build_menu()
         self._build_ui()
@@ -56,13 +54,6 @@ class MainWindow(ctk.CTk):
             command=self._open_weight_reading,
         )
 
-        reports_menu = tk.Menu(menu_bar, tearoff=0)
-        menu_bar.add_cascade(label="Reports", menu=reports_menu)
-        reports_menu.add_command(
-            label="Weight Data",
-            command=self._open_weight_data,
-        )
-
     def _build_ui(self) -> None:
         self.content_frame = ctk.CTkFrame(self, fg_color="transparent")
         self.content_frame.pack(fill="both", expand=True, padx=24, pady=24)
@@ -74,18 +65,21 @@ class MainWindow(ctk.CTk):
             self.machine_registration_view.pack_forget()
         if self.weight_reading_view is not None:
             self.weight_reading_view.pack_forget()
-        if self.weight_data_view is not None:
-            self.weight_data_view.pack_forget()
 
     def _show_home(self) -> None:
         self._hide_views()
         self.title("Weighbridge")
 
         if self.home_view is None:
-            self.home_view = self._build_home_view(self.content_frame)
+            user_label = self.user.get("Email") or self.user.get("email", "")
+            self.home_view = WeightDataView(
+                self.content_frame,
+                firebase_service=self.firebase_service,
+                user_label=user_label,
+            )
 
         self.home_view.pack(fill="both", expand=True)
-        self._show_connection_info()
+        self.home_view.refresh_data()
 
     def _open_machine_registration(self) -> None:
         self._hide_views()
@@ -118,96 +112,3 @@ class MainWindow(ctk.CTk):
 
         self.weight_reading_view.pack(fill="both", expand=True)
         self.weight_reading_view.refresh_data()
-
-    def _open_weight_data(self) -> None:
-        self._hide_views()
-        self.title("Weighbridge - Weight Data")
-
-        if self.weight_data_view is None:
-            self.weight_data_view = WeightDataView(
-                self.content_frame,
-                firebase_service=self.firebase_service,
-                on_back=self._show_home,
-            )
-
-        self.weight_data_view.pack(fill="both", expand=True)
-        self.weight_data_view.refresh_data()
-
-    def _build_home_view(self, parent: ctk.CTkFrame) -> ctk.CTkFrame:
-        container = ctk.CTkFrame(parent, corner_radius=12)
-
-        header = ctk.CTkFrame(container, fg_color="transparent")
-        header.pack(fill="x", pady=(12, 8))
-
-        ctk.CTkLabel(
-            header,
-            text="Weighbridge",
-            font=ctk.CTkFont(size=28, weight="bold"),
-        ).pack(side="left")
-
-        email = self.user.get("email", "")
-        if email:
-            ctk.CTkLabel(header, text=email, text_color="gray").pack(side="right")
-
-        self.status_label = ctk.CTkLabel(
-            container,
-            text="Connection established",
-            font=ctk.CTkFont(size=16),
-            text_color="#2ecc71",
-        )
-        self.status_label.pack(pady=(8, 16))
-
-        self.details_text = ctk.CTkTextbox(container, height=200, width=420)
-        self.details_text.pack(pady=(0, 16))
-        self.details_text.configure(state="disabled")
-
-        ctk.CTkButton(
-            container,
-            text="Refresh Connection",
-            width=420,
-            command=self._check_connection,
-        ).pack(pady=(0, 12))
-
-        return container
-
-    def _set_details(self, content: str) -> None:
-        self.details_text.configure(state="normal")
-        self.details_text.delete("1.0", "end")
-        self.details_text.insert("1.0", content)
-        self.details_text.configure(state="disabled")
-
-    def _show_connection_info(self) -> None:
-        summary = self.firebase_service.get_connection_summary(self.connection_info)
-        user_name = self.user.get("name") or self.user.get("email", "")
-        lines = [f"Welcome, {user_name}", "", summary]
-        self._set_details("\n".join(lines))
-
-    def _check_connection(self) -> None:
-        self.status_label.configure(text="Checking Firebase connection...", text_color="gray")
-        threading.Thread(target=self._fetch_connection, daemon=True).start()
-
-    def _fetch_connection(self) -> None:
-        try:
-            connection = self.firebase_service.connect()
-            summary = self.firebase_service.get_connection_summary(connection)
-            user_name = self.user.get("name") or self.user.get("email", "")
-            text = "\n".join([f"Welcome, {user_name}", "", summary])
-
-            self.after(
-                0,
-                lambda: self.status_label.configure(
-                    text="Connection established",
-                    text_color="#2ecc71",
-                ),
-            )
-            self.after(0, lambda: self._set_details(text))
-        except Exception as exc:
-            message = str(exc)
-            self.after(
-                0,
-                lambda: self.status_label.configure(
-                    text="Connection failed",
-                    text_color="#e74c3c",
-                ),
-            )
-            self.after(0, lambda: self._set_details(message))

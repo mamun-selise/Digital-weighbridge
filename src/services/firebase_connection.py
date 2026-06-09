@@ -66,20 +66,28 @@ class FirebaseConnectionService:
         """Fetch all registered weighbridge machines."""
         return self._firestore.list_machines()
 
-    def save_weight_reading(self, reading_data: dict[str, Any]) -> dict[str, Any]:
-        """Save a weighbridge weight reading to Firestore."""
-        if reading_data.get("GrossWeight") is None:
-            raise ValueError("Required fields missing: GrossWeight")
-
+    def _normalize_weight_payload(self, reading_data: dict[str, Any]) -> dict[str, Any]:
         tare_weight = float(reading_data.get("TareWeight") or 0)
-        gross_weight = float(reading_data["GrossWeight"])
-        total_weight = gross_weight - tare_weight
+        gross_weight = float(reading_data.get("GrossWeight") or 0)
 
-        payload = {
+        if tare_weight <= 0 and gross_weight <= 0:
+            raise ValueError("Enter at least tare or gross weight.")
+
+        if tare_weight > 0 and gross_weight > 0 and gross_weight < tare_weight:
+            raise ValueError("Gross weight must be greater than or equal to tare weight.")
+
+        total_weight = gross_weight - tare_weight if tare_weight > 0 and gross_weight > 0 else 0
+        return {
             **reading_data,
             "TareWeight": tare_weight,
             "GrossWeight": gross_weight,
             "TotalWeight": total_weight,
+        }
+
+    def save_weight_reading(self, reading_data: dict[str, Any]) -> dict[str, Any]:
+        """Save a weighbridge weight reading to Firestore."""
+        payload = {
+            **self._normalize_weight_payload(reading_data),
             "CreatedAt": datetime.now(timezone.utc).isoformat(),
             "CreatedBy": str(reading_data.get("CreatedBy", "")),
         }
@@ -100,18 +108,9 @@ class FirebaseConnectionService:
         """Update a weighbridge weight reading in Firestore."""
         if not str(reading_id).strip():
             raise ValueError("Reading ID is required.")
-        if reading_data.get("GrossWeight") is None:
-            raise ValueError("Required fields missing: GrossWeight")
-
-        tare_weight = float(reading_data.get("TareWeight") or 0)
-        gross_weight = float(reading_data["GrossWeight"])
-        total_weight = gross_weight - tare_weight
 
         payload = {
-            **reading_data,
-            "TareWeight": tare_weight,
-            "GrossWeight": gross_weight,
-            "TotalWeight": total_weight,
+            **self._normalize_weight_payload(reading_data),
             "UpdatedAt": datetime.now(timezone.utc).isoformat(),
         }
         self._firestore.update_weight_reading(reading_id, payload)

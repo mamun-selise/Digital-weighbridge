@@ -91,10 +91,10 @@ class WeightEditDialog(ctk.CTkToplevel):
     def _handle_save(self) -> None:
         try:
             tare_weight = self._parse_weight("TareWeight") or 0
-            gross_weight = self._parse_weight("GrossWeight", required=True)
-            if gross_weight is None:
-                return
-            if gross_weight < tare_weight:
+            gross_weight = self._parse_weight("GrossWeight") or 0
+            if tare_weight <= 0 and gross_weight <= 0:
+                raise ValueError("Enter at least tare or gross weight.")
+            if tare_weight > 0 and gross_weight > 0 and gross_weight < tare_weight:
                 raise ValueError("Gross weight must be greater than or equal to tare weight.")
         except ValueError as exc:
             messagebox.showerror("Validation Error", str(exc))
@@ -133,12 +133,14 @@ class WeightDataView(ctk.CTkFrame):
         self,
         parent: ctk.CTk,
         firebase_service: FirebaseConnectionService,
-        on_back: Callable[[], None],
+        on_back: Callable[[], None] | None = None,
+        user_label: str = "",
     ) -> None:
         super().__init__(parent, corner_radius=12)
 
         self.firebase_service = firebase_service
         self.on_back = on_back
+        self.user_label = user_label
         self._readings_by_id: dict[str, dict[str, Any]] = {}
 
         self._build_ui()
@@ -148,12 +150,17 @@ class WeightDataView(ctk.CTkFrame):
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", pady=(12, 4))
 
-        ctk.CTkButton(header, text="Back", width=80, command=self.on_back).pack(side="left")
+        if self.on_back is not None:
+            ctk.CTkButton(header, text="Back", width=80, command=self.on_back).pack(side="left")
+
         ctk.CTkLabel(
             header,
             text="Weight Data",
             font=ctk.CTkFont(size=22, weight="bold"),
-        ).pack(side="left", padx=12)
+        ).pack(side="left", padx=12 if self.on_back else 0)
+
+        if self.user_label:
+            ctk.CTkLabel(header, text=self.user_label, text_color="gray").pack(side="right")
 
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.pack(fill="x", pady=(8, 4))

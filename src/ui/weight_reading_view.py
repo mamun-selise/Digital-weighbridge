@@ -79,8 +79,15 @@ class WeightReadingView(ctk.CTkFrame):
         self._add_field(form, "Vehicle Number", "VehicleNumber")
         self._add_field(form, "Driver Name", "DriverName")
         self._add_field(form, "Material", "Material")
+        self._add_combo_field(
+            form,
+            "First Weighing",
+            "FirstWeighing",
+            ["Tare", "Gross"],
+            "Tare",
+        )
         self._add_field(form, "Tare Weight (kg)", "TareWeight")
-        self._add_field(form, "Gross Weight (kg)", "GrossWeight", required=True)
+        self._add_field(form, "Gross Weight (kg)", "GrossWeight")
         self._add_readonly_field(form, "Total Weight (kg)", "TotalWeight")
         self._add_field(form, "Remarks", "Remarks")
 
@@ -91,13 +98,19 @@ class WeightReadingView(ctk.CTkFrame):
         read_row.pack(fill="x", pady=(8, 4))
         ctk.CTkButton(
             read_row,
-            text="Read Weight",
-            width=180,
-            command=self._read_weight,
+            text="Read Tare",
+            width=100,
+            command=lambda: self._read_weight("TareWeight"),
         ).pack(side="left")
+        ctk.CTkButton(
+            read_row,
+            text="Read Gross",
+            width=100,
+            command=lambda: self._read_weight("GrossWeight"),
+        ).pack(side="left", padx=(8, 0))
         ctk.CTkLabel(
             read_row,
-            text="Reads live weight using COM port settings below",
+            text="First weighing can be tare or gross",
             text_color="gray",
         ).pack(side="left", padx=(12, 0))
 
@@ -154,7 +167,7 @@ class WeightReadingView(ctk.CTkFrame):
 
         ctk.CTkLabel(
             right_panel,
-            text="Click a row to load the same vehicle and take tare weight",
+            text="Click a row to complete the missing tare or gross weight",
             text_color="gray",
         ).pack(anchor="w", padx=12, pady=(0, 4))
 
@@ -418,9 +431,9 @@ class WeightReadingView(ctk.CTkFrame):
         if reading is None:
             return
 
-        self._load_vehicle_for_tare_weighing(reading)
+        self._load_reading_record(reading)
 
-    def _load_vehicle_for_tare_weighing(self, reading: dict[str, Any]) -> None:
+    def _load_reading_record(self, reading: dict[str, Any]) -> None:
         self._editing_reading_id = str(reading.get("id", "")) or None
         self._editing_reading = reading
         self.save_button.configure(text="Update Weight Reading")
@@ -429,17 +442,26 @@ class WeightReadingView(ctk.CTkFrame):
         self._set_field_value("VehicleNumber", reading.get("VehicleNumber", ""))
         self._set_field_value("DriverName", reading.get("DriverName", ""))
         self._set_field_value("Material", reading.get("Material", ""))
+        self._set_field_value("TareWeight", reading.get("TareWeight", ""))
         self._set_field_value("GrossWeight", reading.get("GrossWeight", ""))
-        self._set_field_value("TareWeight", "")
         self._set_field_value("Remarks", reading.get("Remarks", ""))
         self.live_weight_label.configure(text="Live Reading: -- kg")
         self._update_total_weight()
 
+        tare_weight = float(reading.get("TareWeight") or 0)
+        gross_weight = float(reading.get("GrossWeight") or 0)
         vehicle_number = reading.get("VehicleNumber", "")
-        self.status_label.configure(
-            text=f"Vehicle {vehicle_number} loaded. Read or enter tare weight.",
-            text_color="#2ecc71",
-        )
+
+        if tare_weight > 0 and gross_weight <= 0:
+            self._set_field_value("FirstWeighing", "Tare")
+            message = f"Vehicle {vehicle_number} loaded. Tare recorded. Read or enter gross weight."
+        elif gross_weight > 0 and tare_weight <= 0:
+            self._set_field_value("FirstWeighing", "Gross")
+            message = f"Vehicle {vehicle_number} loaded. Gross recorded. Read or enter tare weight."
+        else:
+            message = f"Vehicle {vehicle_number} loaded. Edit and update if needed."
+
+        self.status_label.configure(text=message, text_color="#2ecc71")
 
     def _select_machine(self, machine_code: str, machine_name: str) -> None:
         machine_field = self._fields["Machine"]
@@ -520,15 +542,7 @@ class WeightReadingView(ctk.CTkFrame):
             total_field.insert(0, f"{total:.2f}")
         total_field.configure(state="disabled")
 
-    def _get_weight_read_target(self) -> str:
-        gross = self._parse_weight("GrossWeight")
-        tare = self._parse_weight("TareWeight")
-        if gross is not None and gross > 0 and (tare is None or tare == 0):
-            return "TareWeight"
-        return "GrossWeight"
-
-    def _read_weight(self) -> None:
-        target_field = self._get_weight_read_target()
+    def _read_weight(self, target_field: str) -> None:
         target_label = "tare" if target_field == "TareWeight" else "gross"
         machine = self._get_selected_machine()
 
@@ -592,10 +606,10 @@ class WeightReadingView(ctk.CTkFrame):
 
         try:
             tare_weight = self._parse_weight("TareWeight") or 0
-            gross_weight = self._parse_weight("GrossWeight", required=True)
-            if gross_weight is None:
-                return
-            if gross_weight < tare_weight:
+            gross_weight = self._parse_weight("GrossWeight") or 0
+            if tare_weight <= 0 and gross_weight <= 0:
+                raise ValueError("Enter at least tare or gross weight.")
+            if tare_weight > 0 and gross_weight > 0 and gross_weight < tare_weight:
                 raise ValueError("Gross weight must be greater than or equal to tare weight.")
         except ValueError as exc:
             self.status_label.configure(text=str(exc), text_color="#e74c3c")
@@ -669,9 +683,18 @@ class WeightReadingView(ctk.CTkFrame):
             "BaudRate": "9600",
             "StopBits": "1",
             "Parity": "None",
+            "FirstWeighing": "Tare",
         }
         for key, field in self._fields.items():
-            if key in {"Machine", "TotalWeight", "ConnectionPort", "BaudRate", "StopBits", "Parity"}:
+            if key in {
+                "Machine",
+                "TotalWeight",
+                "ConnectionPort",
+                "BaudRate",
+                "StopBits",
+                "Parity",
+                "FirstWeighing",
+            }:
                 continue
             if isinstance(field, ctk.CTkComboBox):
                 continue
