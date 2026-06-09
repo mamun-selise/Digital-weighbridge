@@ -8,6 +8,7 @@ import firebase_admin
 from firebase_admin import credentials, firestore
 
 from src.config import FIREBASE_CONFIG_PATH, get_project_id, load_firebase_config
+from google.cloud.firestore_v1.base_query import FieldFilter
 
 _app: firebase_admin.App | None = None
 _db: firestore.Client | None = None
@@ -53,3 +54,50 @@ class FirestoreService:
             "collection_count": len(collections),
             "collections": collections[:10],
         }
+
+    def find_users_by_email(self, email: str) -> list[dict[str, Any]]:
+        print(f"Finding users by email: {email}")
+        users = [
+            {"id": doc.id, **doc.to_dict()}
+            for doc in self._db.collection("Users")
+            .where(filter=FieldFilter("Email", "==", email))
+            .stream()
+        ]
+        print(f"Found {len(users)} users")
+        return users
+
+    def register_machine(self, data: dict[str, Any]) -> str:
+        """Save a weighbridge machine document and return its Firestore ID."""
+        _, doc_ref = self._db.collection("Machines").add(data)
+        return doc_ref.id
+
+    def list_machines(self) -> list[dict[str, Any]]:
+        """Return all registered weighbridge machines."""
+        machines = [
+            {"id": doc.id, **doc.to_dict()}
+            for doc in self._db.collection("Machines").stream()
+        ]
+        machines.sort(key=lambda machine: str(machine.get("MachineCode", "")).lower())
+        return machines
+
+    def save_weight_reading(self, data: dict[str, Any]) -> str:
+        """Save a weighbridge weight reading and return its Firestore ID."""
+        _, doc_ref = self._db.collection("WeightReadings").add(data)
+        return doc_ref.id
+
+    def list_weight_readings(self) -> list[dict[str, Any]]:
+        """Return all saved weighbridge weight readings."""
+        readings = [
+            {"id": doc.id, **doc.to_dict()}
+            for doc in self._db.collection("WeightReadings").stream()
+        ]
+        readings.sort(key=lambda reading: str(reading.get("CreatedAt", "")), reverse=True)
+        return readings
+
+    def delete_weight_reading(self, reading_id: str) -> None:
+        """Delete a weighbridge weight reading by document ID."""
+        self._db.collection("WeightReadings").document(reading_id).delete()
+
+    def update_weight_reading(self, reading_id: str, data: dict[str, Any]) -> None:
+        """Update a weighbridge weight reading by document ID."""
+        self._db.collection("WeightReadings").document(reading_id).update(data)

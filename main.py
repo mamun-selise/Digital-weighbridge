@@ -15,6 +15,7 @@ def _ensure_dependencies() -> None:
     for package, pip_name in (
         ("customtkinter", "customtkinter"),
         ("firebase_admin", "firebase-admin"),
+        ("serial", "pyserial"),
     ):
         try:
             __import__(package)
@@ -36,14 +37,25 @@ _ensure_dependencies()
 
 import customtkinter as ctk
 
+from src.services.firebase_connection import LoginResult
+from src.ui.login_window import LoginWindow
 from src.ui.main_window import MainWindow
+
+
+class App:
+    def run(self) -> None:
+        login = LoginWindow(on_login_success=self._open_main)
+        login.mainloop()
+
+    def _open_main(self, login_result: LoginResult) -> None:
+        main = MainWindow(login_result)
+        main.mainloop()
 
 
 def main() -> None:
     ctk.set_appearance_mode("System")
     ctk.set_default_color_theme("blue")
-    app = MainWindow()
-    app.mainloop()
+    App().run()
 
 
 if __name__ == "__main__":
